@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Data Portal - Search & Export</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --primary: #4F46E5;
+            --primary-hover: #4338CA;
+            --success: #10B981;
+            --success-hover: #059669;
+            --bg: #F3F4F6;
+            --text: #1F2937;
+            --border: #E5E7EB;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+        }
+
+        h2 {
+            margin-top: 0;
+            color: var(--primary);
+            border-bottom: 2px solid var(--border);
+            padding-bottom: 10px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        input[type="file"] {
+            padding: 10px;
+            border: 2px dashed #CBD5E1;
+            border-radius: 6px;
+            background: #F8FAFC;
+            cursor: pointer;
+            flex-grow: 1;
+            max-width: 300px;
+        }
+
+        #searchInput {
+            flex-grow: 2;
+            padding: 12px 15px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 15px;
+            display: none;
+        }
+
+        #searchInput:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+        }
+
+        /* Button Styling */
+        .btn {
+            padding: 12px 20px;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            display: none; /* File upload hone se pehle hide rahega */
+        }
+
+        .btn-export {
+            background-color: var(--success);
+        }
+
+        .btn-export:hover {
+            background-color: var(--success-hover);
+        }
+
+        /* Table Styling */
+        .table-wrapper {
+            overflow-x: auto;
+            max-height: 500px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            display: none;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            white-space: nowrap;
+        }
+
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+            border-right: 1px solid var(--border);
+        }
+
+        th {
+            background-color: var(--primary);
+            color: white;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        tr:nth-child(even) {
+            background-color: #F9FAFB;
+        }
+
+        tr:hover {
+            background-color: #EEF2FF;
+        }
+
+        .no-results {
+            text-align: center;
+            padding: 20px;
+            color: #6B7280;
+            font-style: italic;
+        }
+
+        .stats {
+            margin-bottom: 15px;
+            font-size: 14px;
+            color: #6B7280;
+            font-weight: bold;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>Data Portal & Tracker</h2>
+        
+        <div class="controls">
+            <input type="file" id="fileUpload" accept=".xlsx, .xls, .csv">
+            <input type="text" id="searchInput" placeholder="Search data (e.g., Area, Status, Name)...">
+            <button id="exportBtn" class="btn btn-export">📥 Export to Excel</button>
+        </div>
+
+        <div id="recordCount" class="stats"></div>
+
+        <div class="table-wrapper" id="tableWrapper">
+            <table id="dataTable">
+                <thead id="tableHead"></thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let globalData = [];      // Main file ka data
+        let currentViewData = []; // Jo data abhi screen par dikh raha hai (Search ke baad)
+
+        const fileUpload = document.getElementById('fileUpload');
+        const searchInput = document.getElementById('searchInput');
+        const exportBtn = document.getElementById('exportBtn');
+        const tableWrapper = document.getElementById('tableWrapper');
+        const recordCount = document.getElementById('recordCount');
+
+        // File Upload Logic
+        fileUpload.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                
+                globalData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                currentViewData = [...globalData]; // Shuruat me poora data dikhega
+                
+                if(globalData.length > 0) {
+                    searchInput.style.display = 'block';
+                    exportBtn.style.display = 'block';
+                    tableWrapper.style.display = 'block';
+                    recordCount.style.display = 'block';
+                    renderTable(currentViewData);
+                } else {
+                    alert("Uploaded file khali hai!");
+                }
+            };
+            
+            reader.readAsArrayBuffer(file);
+        });
+
+        // Search Logic
+        searchInput.addEventListener('keyup', function(e) {
+            const searchTerm = e.target.value.toLowerCase();
+            
+            currentViewData = globalData.filter(row => {
+                return Object.values(row).some(val => 
+                    String(val).toLowerCase().includes(searchTerm)
+                );
+            });
+            
+            renderTable(currentViewData);
+        });
+
+        // Export to Excel Logic
+        exportBtn.addEventListener('click', function() {
+            if (currentViewData.length === 0) {
+                alert("Export karne ke liye koi data nahi hai!");
+                return;
+            }
+
+            // Screen par dikh rahe data ko naye Excel sheet me convert karna
+            const worksheet = XLSX.utils.json_to_sheet(currentViewData);
+            const workbook = XLSX.utils.book_new();
+            
+            // Sheet ka naam aur workbook add karna
+            XLSX.utils.book_append_sheet(workbook, worksheet, "Filtered_Data");
+            
+            // File download karwana
+            XLSX.writeFile(workbook, "Exported_Data.xlsx");
+        });
+
+        // Table Render Logic
+        function renderTable(data) {
+            const tableHead = document.getElementById('tableHead');
+            const tableBody = document.getElementById('tableBody');
+            
+            tableHead.innerHTML = '';
+            tableBody.innerHTML = '';
+            
+            // Kitne records dikh rahe hain uska count update karna
+            recordCount.textContent = `Showing ${data.length} records`;
+
+            if (data.length === 0) {
+                tableBody.innerHTML = '<tr><td colspan="100%" class="no-results">Koi match nahi mila.</td></tr>';
+                return;
+            }
+
+            // Headers
+            const headers = Object.keys(data[0]);
+            let headerRow = '<tr>';
+            headers.forEach(header => {
+                headerRow += `<th>${header}</th>`;
+            });
+            headerRow += '</tr>';
+            tableHead.innerHTML = headerRow;
+
+            // Rows
+            let bodyRows = '';
+            data.forEach(row => {
+                bodyRows += '<tr>';
+                headers.forEach(header => {
+                    bodyRows += `<td>${row[header]}</td>`;
+                });
+                bodyRows += '</tr>';
+            });
+            tableBody.innerHTML = bodyRows;
+        }
+    </script>
+</body>
+</html>
